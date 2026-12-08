@@ -26,7 +26,7 @@ if db_url:
     query_params = dict(parsed_url.query)
     query_params.pop("sslmode", None)
     query_params.pop("channel_binding", None)
-    db_url = str(parsed_url.set(query=query_params))
+    db_url = parsed_url.set(query=query_params)
 
 # Neon/PostgreSQL requires TLS. asyncpg accepts the "ssl" connect argument.
 engine: AsyncEngine = create_async_engine(
