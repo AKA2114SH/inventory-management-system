@@ -2,30 +2,40 @@ from sqlalchemy.ext.asyncio import (
     AsyncSession,
     create_async_engine,
     async_sessionmaker,
-    AsyncEngine
+    AsyncEngine,
 )
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base
 from typing import AsyncGenerator
 from app.core.config import settings
 
-# 1. Get the URL from settings and force asyncpg
+# Normalize PostgreSQL URLs for the asyncpg SQLAlchemy dialect.
 db_url = settings.DATABASE_URL
-if db_url and db_url.startswith("postgresql://"):
-    db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+if db_url:
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif db_url.startswith("postgresql://"):
+        db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif db_url.startswith("postgresql+asyncpg://"):
+        pass
 
-# 2. Remove channel_binding (asyncpg doesn't support it) but keep sslmode
-if db_url and "&channel_binding=require" in db_url:
-    db_url = db_url.replace("&channel_binding=require", "")
+    # sslmode and channel_binding are libpq parameters, not asyncpg URL
+    # parameters. Remove them from the URL and configure TLS via asyncpg's
+    # supported "ssl" connect argument instead.
+    parsed_url = make_url(db_url)
+    query_params = dict(parsed_url.query)
+    query_params.pop("sslmode", None)
+    query_params.pop("channel_binding", None)
+    db_url = str(parsed_url.set(query=query_params))
 
-# 3. Create async engine
+# Neon/PostgreSQL requires TLS. asyncpg accepts the "ssl" connect argument.
 engine: AsyncEngine = create_async_engine(
     db_url,
     echo=settings.DEBUG,
     pool_size=settings.DATABASE_POOL_SIZE,
     max_overflow=settings.DATABASE_MAX_OVERFLOW,
     pool_pre_ping=True,
-    # Neon requires SSL. asyncpg needs this specific connect_args format
-    connect_args={"ssl": "require"} 
+    connect_args={"ssl": "require"},
 )
 
 # Create async session factory
@@ -40,8 +50,9 @@ AsyncSessionLocal = async_sessionmaker(
 # Base class for models
 Base = declarative_base()
 
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Dependency to get database session"""
+    """Dependency to get database session."""
     async with AsyncSessionLocal() as session:
         try:
             yield session
