@@ -47,28 +47,29 @@ while retry_count < max_retries:
 
 print("\n2. Creating database tables...")
 
-# Import all models and create tables
+# Import every model before create_all so all tables are registered in Base.metadata.
 try:
     from app.core.database import Base
-    from app.models import Category, Product, Transaction
-    
-    # Create all tables
+    from app.models import Category, Product, Transaction, User
+
+    # Create any missing tables without dropping or modifying existing tables.
     Base.metadata.create_all(bind=engine)
     print("   ✅ Database tables created successfully!")
-    
-    # Verify tables
+
+    # Verify the required application tables, including users.
     with engine.connect() as conn:
         result = conn.execute(text("""
-            SELECT tablename FROM pg_tables 
-            WHERE schemaname = 'public' 
+            SELECT tablename FROM pg_tables
+            WHERE schemaname = 'public'
             ORDER BY tablename
         """))
-        tables = result.fetchall()
-        if tables:
-            print(f"\n   📊 Created tables: {', '.join([t[0] for t in tables])}")
-        else:
-            print("\n   ⚠️  No tables were created")
-    
+        tables = {row[0] for row in result.fetchall()}
+        print(f"\n   📊 Existing tables: {', '.join(sorted(tables)) if tables else 'none'}")
+        if "users" not in tables:
+            raise RuntimeError("Database initialization completed but required table 'users' is missing.")
+
+    print("   ✅ Required users table verified!")
+
 except Exception as e:
     print(f"   ❌ Error creating tables: {e}")
     import traceback
